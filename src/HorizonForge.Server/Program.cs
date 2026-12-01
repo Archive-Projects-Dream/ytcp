@@ -12,6 +12,7 @@ Console.WriteLine("HorizonForge Server — скелет фазы 0 (план п�
 try
 {
     await new GameServer().RunAsync(port);
+    return 0;
 }
 catch (Exception ex)
 {

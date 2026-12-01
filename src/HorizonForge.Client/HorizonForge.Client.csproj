@@ -11,11 +11,11 @@
 
   <ItemGroup>
     <!-- BRUTAL: базовые типы, математика и окно/ввод через GLFW.
-         После первого restore зафиксируй конкретные версии вместо "*"
-         (см. README: пиннинг версий критичен, фреймворк молодой). -->
-    <PackageReference Include="Ahwoo.Brutal.Core" Version="*" />
-    <PackageReference Include="Ahwoo.Brutal.Numerics" Version="*" />
-    <PackageReference Include="Ahwoo.Brutal.Glfw" Version="*" />
+         Версии зафиксированы вручную по состоянию на 2026-12 (фреймворк молодой,
+         пиннинг версий критичен; сверялось с сэмплами BRUTAL — HelloGlfw). -->
+    <PackageReference Include="Ahwoo.Brutal.Core" Version="2026.10.4" />
+    <PackageReference Include="Ahwoo.Brutal.Numerics" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.Brutal.Glfw" Version="2026.10.5" />
   </ItemGroup>
 
   <ItemGroup>

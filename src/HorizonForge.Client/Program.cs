@@ -1,12 +1,17 @@
-// HorizonForge.Client — скелет фазы 0: подключается к серверу, открывает окно
-// через BRUTAL (GLFW) и рисует видимый срез мира в консоль, пока не построен
-// Vulkan-рендерер (фаза 1 дорожной карты).
+// HorizonForge.Client — фаза 0.5: персонаж ходит по станции, шлюзы открываются,
+// тени от стен считаются на сервере (raycast-FOV), а клиент рисует три уровня
+// видимости: яркое — видно, серое — помнится (туман войны), тьма — тень.
+// Ввод идёт через окно BRUTAL (GLFW); Vulkan-рендерер — фаза 1 дорожной карты.
 // Запуск: dotnet run --project src/HorizonForge.Client [хост [порт [имя]]]
 
+using System.Collections.Concurrent;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
+using HorizonForge.Client;
 using HorizonForge.Shared;
 using HorizonForge.Shared.Net;
 using HorizonForge.Shared.World;
@@ -27,6 +32,8 @@ catch
 {
     // вывод перенаправлен — кодировка не критична
 }
+if (OperatingSystem.IsWindows())
+    WinAnsi.Enable(); // ANSI-цвета в консоли Windows (Windows Terminal и новые conhost)
 
 // 1. Подключение и вход: JoinRequest -> JoinAck -> MapSnapshot.
 using var tcp = new TcpClient();
@@ -46,20 +53,37 @@ NetworkStream stream = tcp.GetStream();
 await MessageFraming.SendAsync(stream, MessageId.JoinRequest, new JoinRequest(name));
 JoinAck ack = await MessageFraming.ReceiveAsync<JoinAck>(stream, MessageId.JoinAck);
 MapSnapshot snapshot = await MessageFraming.ReceiveAsync<MapSnapshot>(stream, MessageId.MapSnapshot);
-TileMap map = TileMap.FromBytes(snapshot.Width, snapshot.Height, snapshot.Tiles);
-Console.WriteLine($"Подключено: id {ack.PlayerId}, карта {map.Width}x{map.Height}, тик {ack.TickMs} мс");
 
-// 2. Фоновый приём: складывает свежий TickState.
+// Локальная копия станции: карта + состояние всех шлюзов из снимка.
+var station = new Station(TileMap.FromBytes(snapshot.Width, snapshot.Height, snapshot.Tiles));
+foreach (DoorState door in snapshot.Doors)
+    station.SetDoor(door.X, door.Y, door.Open);
+Console.WriteLine(
+    $"Подключено: id {ack.PlayerId}, карта {station.Map.Width}x{station.Map.Height}, " +
+    $"шлюзов: {snapshot.Doors.Length}, тик {ack.TickMs} мс");
+
+// 2. Фоновый приём: свежий TickState + события шлюзов складываются в очереди.
 var latest = new StateHolder();
+var doorUpdates = new ConcurrentQueue<DoorState>();
 _ = Task.Run(async () =>
 {
     try
     {
         while (true)
         {
-            TickState state =
-                await MessageFraming.ReceiveAsync<TickState>(stream, MessageId.TickState);
-            latest.Set(state);
+            var (id, json) = await MessageFraming.ReadAsync(stream);
+            if (id == MessageId.TickState)
+            {
+                TickState? state = JsonSerializer.Deserialize<TickState>(json);
+                if (state is not null)
+                    latest.Set(state);
+            }
+            else if (id == MessageId.DoorUpdate)
+            {
+                DoorState? door = JsonSerializer.Deserialize<DoorState>(json);
+                if (door is not null)
+                    doorUpdates.Enqueue(door);
+            }
         }
     }
     catch
@@ -68,61 +92,104 @@ _ = Task.Run(async () =>
     }
 });
 
-// 3. Окно через BRUTAL — код из официального README фреймворка (проверенный минимум).
+// 3. Окно через BRUTAL — паттерн из официального сэмпла HelloGlfw.
 if (!Glfw.Init())
-    throw new Exception("Failed to initialize GLFW");
+    throw new InvalidOperationException("Failed to initialize GLFW");
 
-Glfw.WindowHint(GlfwWindowHint.ClientApi, 0);
-var window = Glfw.CreateWindow(new GlfwWindow.CreateInfo
+try
 {
-    Title = "HorizonForge — BRUTAL client (фаза 0: рендер в консоли)",
-    Size = new int2(1280, 720),
-});
-Console.WriteLine("Окно GLFW открыто. Vulkan-рендерер — фаза 1 плана.");
-Console.WriteLine("Управление: WASD/стрелки — шаг. Видно только FOV: тени отбрасывают стены.");
-
-var renderer = new ConsoleMapRenderer(map);
-long lastRenderedTick = -1;
-
-// 4. Клиентский цикл: события окна + ввод + отрисовка свежего состояния.
-while (!window.ShouldClose)
-{
-    Glfw.PollEvents();
-
-    if (latest.Closed)
+    var window = Glfw.CreateWindow(new GlfwWindow.CreateInfo
     {
-        Console.WriteLine("Соединение с сервером закрыто.");
-        break;
-    }
+        Title = "HorizonForge — BRUTAL client (фаза 0.5: тайлы, персонаж, тени)",
+        Size = new int2(1280, 720),
+        Monitor = GlfwMonitor.Null,
+        Share = null,
+    });
 
-    if (Console.KeyAvailable)
+    // Нажатия по событиям: Esc — выход, E — шлюз. Callback вызывается
+    // в Glfw.PollEvents() из главного потока, поэтому гонок нет.
+    bool wantInteract = false;
+    window.OnKey += (handle, key, _, action, _) =>
     {
-        ConsoleKeyInfo key = Console.ReadKey(intercept: true);
-        (int dx, int dy) = key.Key switch
+        if (action != GlfwKeyAction.Press)
+            return;
+        if (key == GlfwKey.Escape)
+            handle.ShouldClose = true;
+        else if (key == GlfwKey.E)
+            wantInteract = true;
+    };
+
+    Console.WriteLine("Управление: WASD/стрелки — шаг (окно должно быть в фокусе), E — шлюз, Esc — выход.");
+    Console.WriteLine("Яркие тайлы — в поле зрения, серые — память (туман войны), пробелы — тень.");
+
+    var renderer = new ConsoleMapRenderer(station.Map);
+    long lastRenderedTick = -1;
+    long lastMoveSentMs = 0;
+
+    // 4. Клиентский цикл: события окна + ввод + отрисовка свежего состояния.
+    while (!window.ShouldClose)
+    {
+        Glfw.PollEvents();
+
+        if (latest.Closed)
         {
-            ConsoleKey.W or ConsoleKey.UpArrow => (0, -1),
-            ConsoleKey.S or ConsoleKey.DownArrow => (0, 1),
-            ConsoleKey.A or ConsoleKey.LeftArrow => (-1, 0),
-            ConsoleKey.D or ConsoleKey.RightArrow => (1, 0),
-            _ => (0, 0),
-        };
+            Console.WriteLine("Соединение с сервером закрыто.");
+            break;
+        }
 
-        if (dx != 0 || dy != 0)
-            await MessageFraming.SendAsync(
-                stream, MessageId.InputCommand, new InputCommand(dx, dy));
+        // Зажатая клавиша — шаги с частотой серверного тика.
+        int dx = 0, dy = 0;
+        if (Held(GlfwKey.W) || Held(GlfwKey.Up)) dy = -1;
+        else if (Held(GlfwKey.S) || Held(GlfwKey.Down)) dy = 1;
+        else if (Held(GlfwKey.A) || Held(GlfwKey.Left)) dx = -1;
+        else if (Held(GlfwKey.D) || Held(GlfwKey.Right)) dx = 1;
+
+        try
+        {
+            long now = Environment.TickCount64;
+            if ((dx != 0 || dy != 0) && now - lastMoveSentMs >= Consts.TickMs - 5)
+            {
+                await MessageFraming.SendAsync(
+                    stream, MessageId.InputCommand, new InputCommand(dx, dy));
+                lastMoveSentMs = now;
+            }
+
+            if (wantInteract)
+            {
+                await MessageFraming.SendAsync(
+                    stream, MessageId.InteractCommand, new InteractCommand());
+                wantInteract = false;
+            }
+        }
+        catch
+        {
+            latest.Closed = true; // сокет умер — выйдем на следующей итерации
+        }
+
+        // Применяем шлюзы, изменённые в поле зрения (сервер их прислал).
+        while (doorUpdates.TryDequeue(out DoorState? door))
+            station.SetDoor(door.X, door.Y, door.Open);
+
+        TickState? state = latest.Get();
+        if (state is not null && state.Tick != lastRenderedTick)
+        {
+            renderer.Draw(state, station, ack.PlayerId);
+            lastRenderedTick = state.Tick;
+        }
+
+        Thread.Sleep(16); // ~60 Гц опроса ввода; серверные тики идут с частотой 10 Гц
+
+        // Локальная проверка зажатой клавиши (объявлена ниже по коду — это допустимо).
+        bool Held(GlfwKey key) => window.GetKey(key) == GlfwKeyAction.Press;
     }
 
-    TickState? state = latest.Get();
-    if (state is not null && state.Tick != lastRenderedTick)
-    {
-        renderer.Draw(state, ack.PlayerId);
-        lastRenderedTick = state.Tick;
-    }
-
-    Thread.Sleep(16); // ~60 Гц опроса ввода; серверные тики идут с частотой 10 Гц
+    window.Dispose(); // окно уничтожается ДО Glfw.Terminate, как в сэмпле HelloGlfw
+}
+finally
+{
+    Glfw.Terminate();
 }
 
-Glfw.Terminate();
 Console.WriteLine("Клиент завершил работу.");
 return 0;
 
@@ -144,5 +211,27 @@ internal sealed class StateHolder
     {
         lock (_lock)
             return _state;
+    }
+}
+
+/// <summary>Включение ANSI-escape-последовательностей в консоли Windows.</summary>
+internal static class WinAnsi
+{
+    [DllImport("kernel32.dll")]
+    private static extern nint GetStdHandle(int handle);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetConsoleMode(nint handle, out uint mode);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetConsoleMode(nint handle, uint mode);
+
+    public static void Enable()
+    {
+        const int stdOutputHandle = -11;
+        const uint enableVirtualTerminalProcessing = 0x0004;
+        nint handle = GetStdHandle(stdOutputHandle);
+        if (GetConsoleMode(handle, out uint mode))
+            SetConsoleMode(handle, mode | enableVirtualTerminalProcessing);
     }
 }

@@ -29,15 +29,20 @@ public static class WorldGen
             map[x, 35] = TileType.Wall;
         }
 
-        // Вертикальные переборки с дверными проёмами.
+        // Панорамные окна в космос: верхняя стенка корпуса — видно пустоту.
+        for (int x = 24; x <= 39; x++)
+            map[x, 4] = TileType.Glass;
+
+        // Вертикальные переборки с дверными проёмами и окнами рядом:
+        // сквозь стекло видно соседний отсек, но не пройти.
         foreach (int wallX in new[] { 18, 30, 42 })
         for (int y = 5; y <= 34; y++)
-            map[wallX, y] = IsVerticalDoorGap(y) ? TileType.Door : TileType.Wall;
+            map[wallX, y] = VerticalBulkheadTile(y);
 
-        // Горизонтальные переборки с дверными проёмами.
+        // Горизонтальные переборки с дверными проёмами и окнами.
         foreach (int wallY in new[] { 16, 26 })
         for (int x = 7; x <= 56; x++)
-            map[x, wallY] = IsHorizontalDoorGap(x) ? TileType.Door : TileType.Wall;
+            map[x, wallY] = HorizontalBulkheadTile(x);
 
         // Пилоны в отсеках — дополнительные источники теней для FOV.
         foreach (var (pillarX, pillarY) in new[]
@@ -53,4 +58,16 @@ public static class WorldGen
 
     private static bool IsHorizontalDoorGap(int x) =>
         x is 12 or 13 or 24 or 25 or 36 or 37 or 48 or 49;
+
+    /// <summary>Тайл вертикальной переборки: шлюз в проёме, окна — рядом с проёмами.</summary>
+    private static TileType VerticalBulkheadTile(int y) =>
+        IsVerticalDoorGap(y) ? TileType.Door
+        : y is 8 or 9 or 12 or 13 or 20 or 21 or 24 or 25 ? TileType.Glass
+        : TileType.Wall;
+
+    /// <summary>Тайл горизонтальной переборки: шлюз в проёме, окна — между отсеками.</summary>
+    private static TileType HorizontalBulkheadTile(int x) =>
+        IsHorizontalDoorGap(x) ? TileType.Door
+        : x is >= 20 and <= 23 or >= 44 and <= 47 ? TileType.Glass
+        : TileType.Wall;
 }

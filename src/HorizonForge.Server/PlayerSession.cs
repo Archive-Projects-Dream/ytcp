@@ -5,6 +5,12 @@ using HorizonForge.Shared.Net;
 namespace HorizonForge.Server;
 
 /// <summary>
+/// Намерение игрока, уже проверенное на входе: шаг по Dx/Dy или
+/// взаимодействие (E) с ближайшим шлюзом. Исполняет тик-цикл.
+/// </summary>
+public readonly record struct PlayerIntent(int Dx, int Dy, bool Interact);
+
+/// <summary>
 /// Сессия игрока: сокет + сущность в мире + очередь входящих намерений.
 /// </summary>
 public sealed class Session : IDisposable
@@ -21,8 +27,22 @@ public sealed class Session : IDisposable
     public PlayerEntity Entity { get; }
     public string Name { get; set; } = "unknown";
 
+    /// <summary>
+    /// Handshake завершён (JoinAck + MapSnapshot отправлены): только после
+    /// этого тик-цикл включает игрока в рассылку — иначе клиент может получить
+    /// TickState раньше JoinAck/MapSnapshot (гонка accept vs тик).
+    /// </summary>
+    public bool Joined { get; set; }
+
     /// <summary>Входящие намерения клиента; их исполняет тик-цикл.</summary>
-    public ConcurrentQueue<InputCommand> Commands { get; } = new();
+    public ConcurrentQueue<PlayerIntent> Commands { get; } = new();
+
+    /// <summary>
+    /// Какое состояние шлюза уже отправлено игроку (индекс тайла -> открыт?).
+    /// Позволяет не слать DoorUpdate без изменений и подтягивать состояние,
+    /// когда игрок впервые видит шлюз (или видит его после изменений за спиной).
+    /// </summary>
+    public Dictionary<int, bool> SentDoorStates { get; } = new();
 
     public bool Connected => Tcp.Connected;
 
