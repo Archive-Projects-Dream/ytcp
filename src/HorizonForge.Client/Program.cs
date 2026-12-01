@@ -36,18 +36,42 @@ if (OperatingSystem.IsWindows())
     WinAnsi.Enable(); // ANSI-цвета в консоли Windows (Windows Terminal и новые conhost)
 
 // 1. Подключение и вход: JoinRequest -> JoinAck -> MapSnapshot.
-using var tcp = new TcpClient();
-try
+// Подключаемся с несколькими попытками: при запуске из VS Code пресетом
+// «Сервер + Клиент» клиент стартует одновременно с сервером и может
+// прийти раньше, чем сервер успеет занять порт.
+const int connectAttempts = 20; // 20 × 250 мс = до ~5 секунд ожидания сервера
+TcpClient? connection = null;
+Exception? lastError = null;
+for (int attempt = 1; attempt <= connectAttempts; attempt++)
 {
-    await tcp.ConnectAsync(host, port);
+    var candidate = new TcpClient();
+    try
+    {
+        await candidate.ConnectAsync(host, port);
+        connection = candidate;
+        break;
+    }
+    catch (Exception ex)
+    {
+        lastError = ex;
+        candidate.Dispose(); // после неудачного Connect экземпляр непригоден — нужен новый
+        if (attempt < connectAttempts)
+        {
+            Console.WriteLine($"Сервер {host}:{port} ещё не готов (попытка {attempt}/{connectAttempts})...");
+            await Task.Delay(250);
+        }
+    }
 }
-catch (Exception ex)
+
+if (connection is null)
 {
-    Console.WriteLine($"Не удалось подключиться к {host}:{port}. Сначала запусти сервер:");
+    Console.WriteLine($"Не удалось подключиться к {host}:{port} за {connectAttempts} попыток. Сначала запусти сервер:");
     Console.WriteLine("  dotnet run --project src/HorizonForge.Server");
-    Console.WriteLine($"Подробность: {ex.Message}");
+    Console.WriteLine($"Подробность: {lastError?.Message}");
     return 1;
 }
+
+using var tcp = connection;
 
 NetworkStream stream = tcp.GetStream();
 await MessageFraming.SendAsync(stream, MessageId.JoinRequest, new JoinRequest(name));

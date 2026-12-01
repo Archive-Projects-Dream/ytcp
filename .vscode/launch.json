@@ -1,0 +1,63 @@
+{
+    // Настройки запуска/отладки HorizonForge в VS Code.
+    // Требуется расширение C# (ms-dotnettools.csharp) или C# Dev Kit —
+    // VS Code сам предложит их поставить при первом открытии папки.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // Authoritative-сервер: тики 10 Гц, порт 7777.
+            // Порт можно поменять аргументом, например: [ "7778" ].
+            "name": "Сервер",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/src/HorizonForge.Server/bin/Debug/net10.0/HorizonForge.Server.dll",
+            "args": [],
+            "cwd": "${workspaceFolder}/src/HorizonForge.Server",
+            "console": "integratedTerminal",
+            "stopAtEntry": false
+        },
+        {
+            // Первый игрок: подключается к 127.0.0.1:7777, имя случайное.
+            // Карта рисуется в терминал VS Code — растяни его примерно
+            // до 65+ символов в ширину и 40+ строк, иначе она обрежется.
+            "name": "Клиент",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/src/HorizonForge.Client/bin/Debug/net10.0/HorizonForge.Client.dll",
+            "args": [],
+            "cwd": "${workspaceFolder}/src/HorizonForge.Client",
+            "console": "integratedTerminal",
+            "stopAtEntry": false
+        },
+        {
+            // Второй игрок: то же окно, но с фиксированным именем Tester2 —
+            // для проверки мультиплеера (игроки видят друг друга в FOV).
+            "name": "Клиент №2",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/src/HorizonForge.Client/bin/Debug/net10.0/HorizonForge.Client.dll",
+            "args": [ "127.0.0.1", "7777", "Tester2" ],
+            "cwd": "${workspaceFolder}/src/HorizonForge.Client",
+            "console": "integratedTerminal",
+            "stopAtEntry": false
+        }
+    ],
+    "compounds": [
+        {
+            // Основной пресет: F5 — сборка, сервер и клиент одним махом.
+            // Клиент сам ждёт сервер до ~5 секунд (ретраи подключения).
+            "name": "Сервер + Клиент",
+            "configurations": [ "Сервер", "Клиент" ],
+            "stopAll": true
+        },
+        {
+            // Мультиплеер-тест: Shift+F5 остановит все три процесса.
+            "name": "Сервер + 2 клиента",
+            "configurations": [ "Сервер", "Клиент", "Клиент №2" ],
+            "stopAll": true
+        }
+    ]
+}

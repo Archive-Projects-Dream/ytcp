@@ -1,0 +1,8 @@
+{
+    // Решение по умолчанию, чтобы C# Dev Kit сразу подхватил все три проекта.
+    "dotnet.defaultSolution": "HorizonForge.sln",
+    // Прятать артефакты сборки из проводника и поиска.
+    "files.exclude": { "**/bin": true, "**/obj": true },
+    "search.exclude": { "**/bin": true, "**/obj": true },
+    "files.watcherExclude": { "**/bin": true, "**/obj": true }
+}

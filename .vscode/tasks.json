@@ -1,0 +1,46 @@
+{
+    // Задачи сборки. Ctrl+Shift+B — стандартная сборка (label "build").
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build",
+            "command": "dotnet",
+            "type": "process",
+            "args": [ "build", "${workspaceFolder}/HorizonForge.sln" ],
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "build:Release",
+            "command": "dotnet",
+            "type": "process",
+            "args": [ "build", "${workspaceFolder}/HorizonForge.sln", "-c", "Release" ],
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "clean",
+            "command": "dotnet",
+            "type": "process",
+            "args": [ "clean", "${workspaceFolder}/HorizonForge.sln" ],
+            "problemMatcher": "$msCompile"
+        },
+        {
+            // dotnet watch: сервер перезапускается сам при каждой правке .cs.
+            "label": "watch: сервер",
+            "command": "dotnet",
+            "type": "process",
+            "args": [ "watch", "run", "--project", "${workspaceFolder}/src/HorizonForge.Server" ],
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            // dotnet watch: клиент перезапускается сам при каждой правке .cs.
+            "label": "watch: клиент",
+            "command": "dotnet",
+            "type": "process",
+            "args": [ "watch", "run", "--project", "${workspaceFolder}/src/HorizonForge.Client" ],
+            "isBackground": true,
+            "problemMatcher": []
+        }
+    ]
+}

@@ -1,0 +1,8 @@
+{
+    // Рекомендуемые расширения: VS Code предложит их поставить при
+    // первом открытии папки (кнопка "Install" во всплывающем окне).
+    "recommendations": [
+        "ms-dotnettools.csharp",    // отладчик C# (тип coreclr) и подсветка
+        "ms-dotnettools.csdevkit"   // C# Dev Kit: Solution Explorer, тесты, рефакторинг
+    ]
+}
