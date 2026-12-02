@@ -1,8 +1,9 @@
-// HorizonForge.Client — фаза 0.5: персонаж ходит по станции, шлюзы открываются,
-// тени от стен считаются на сервере (raycast-FOV), а клиент рисует три уровня
-// видимости: яркое — видно, серое — помнится (туман войны), тьма — тень.
-// Ввод идёт через окно BRUTAL (GLFW); Vulkan-рендерер — фаза 1 дорожной карты.
-// Запуск: dotnet run --project src/HorizonForge.Client [хост [порт [имя]]]
+// HorizonForge.Client — фаза 1: станция, персонажи и тени рисуются в окне через Vulkan
+// (BRUTAL: Vulkan.Abstractions + VMA + ShaderC, свопчейн из окна GLFW). Три уровня
+// видимости — видно / память (туман войны) / тень — считаются на сервере (raycast-FOV),
+// клиент лишь раскрашивает. Консольный рендер остался фолбэком: флаг --console или
+// отсутствие Vulkan. Управление: WASD/стрелки — шаг, E — шлюз, -/= — масштаб, Esc — выход.
+// Запуск: dotnet run --project src/HorizonForge.Client [хост [порт [имя]]] [--console]
 
 using System.Collections.Concurrent;
 using System.Net.Sockets;
@@ -12,16 +13,20 @@ using System.Text.Json;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
 using HorizonForge.Client;
+using HorizonForge.Client.Render;
 using HorizonForge.Shared;
 using HorizonForge.Shared.Net;
 using HorizonForge.Shared.World;
 
-string host = args.Length > 0 ? args[0] : "127.0.0.1";
-int port = args.Length > 1 && int.TryParse(args[1], out int parsed)
+// Аргументы: позиционные [хост [порт [имя]]] и флаг --console в любом месте.
+string[] positional = args.Where(a => a != "--console").ToArray();
+bool consoleMode = args.Contains("--console");
+string host = positional.Length > 0 ? positional[0] : "127.0.0.1";
+int port = positional.Length > 1 && int.TryParse(positional[1], out int parsed)
     ? parsed
     : Consts.DefaultPort;
-string name = args.Length > 2
-    ? args[2]
+string name = positional.Length > 2
+    ? positional[2]
     : $"player-{Random.Shared.Next(100, 999)}";
 
 try
@@ -116,23 +121,29 @@ _ = Task.Run(async () =>
     }
 });
 
-// 3. Окно через BRUTAL — паттерн из официального сэмпла HelloGlfw.
+// 3. Окно через BRUTAL — паттерн из сэмплов HelloGlfw и DemoVulkan.
 if (!Glfw.Init())
     throw new InvalidOperationException("Failed to initialize GLFW");
 
 try
 {
-    var window = Glfw.CreateWindow(new GlfwWindow.CreateInfo
+    // Рисуем через Vulkan, поэтому окно создаётся БЕЗ OpenGL-контекста (GLFW_NO_API).
+    // Без этого хинта GLFW делает OpenGL-контекст, в который никто не рисует, —
+    // и окно остаётся белым. В консольном режиме окно всё равно нужно для ввода.
+    Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_NO_API);
+
+    using var window = Glfw.CreateWindow(new GlfwWindow.CreateInfo
     {
-        Title = "HorizonForge — BRUTAL client (фаза 0.5: тайлы, персонаж, тени)",
+        Title = "HorizonForge — BRUTAL client (фаза 1: Vulkan)",
         Size = new int2(1280, 720),
         Monitor = GlfwMonitor.Null,
         Share = null,
     });
 
-    // Нажатия по событиям: Esc — выход, E — шлюз. Callback вызывается
-    // в Glfw.PollEvents() из главного потока, поэтому гонок нет.
+    // Нажатия по событиям: Esc — выход, E — шлюз, -/= — масштаб тайла.
+    // Callback вызывается в Glfw.PollEvents() из главного потока, поэтому гонок нет.
     bool wantInteract = false;
+    int zoomDelta = 0;
     window.OnKey += (handle, key, _, action, _) =>
     {
         if (action != GlfwKeyAction.Press)
@@ -141,16 +152,43 @@ try
             handle.ShouldClose = true;
         else if (key == GlfwKey.E)
             wantInteract = true;
+        else if (key == GlfwKey.Equal)
+            zoomDelta += 4;
+        else if (key == GlfwKey.Minus)
+            zoomDelta -= 4;
     };
 
-    Console.WriteLine("Управление: WASD/стрелки — шаг (окно должно быть в фокусе), E — шлюз, Esc — выход.");
-    Console.WriteLine("Яркие тайлы — в поле зрения, серые — память (туман войны), пробелы — тень.");
+    Console.WriteLine("Управление: WASD/стрелки — шаг (окно должно быть в фокусе), E — шлюз, -/= — масштаб, Esc — выход.");
+    Console.WriteLine("Яркие тайлы — в поле зрения (свет тускнеет к краю), серые — память (туман войны), чёрное — тень.");
 
-    var renderer = new ConsoleMapRenderer(station.Map);
+    // 4. Рендерер: Vulkan; если недоступен — честно говорим и рисуем в консоль.
+    var fog = new FogOfWar(station.Map);
+    VulkanRenderer? gpu = null;
+    ConsoleMapRenderer? consoleRenderer = null;
+    if (consoleMode)
+    {
+        consoleRenderer = new ConsoleMapRenderer(station.Map, fog);
+        Console.WriteLine("Рендер: консоль (--console).");
+    }
+    else
+    {
+        try
+        {
+            gpu = new VulkanRenderer(window, station.Map, fog);
+            Console.WriteLine($"Рендер: Vulkan, свопчейн {gpu.Width}x{gpu.Height}, тайл {gpu.TileSize:F0} px.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Vulkan недоступен — переключаюсь на консольный рендер.");
+            Console.WriteLine($"  Причина: {ex.Message}");
+            consoleRenderer = new ConsoleMapRenderer(station.Map, fog);
+        }
+    }
+
     long lastRenderedTick = -1;
     long lastMoveSentMs = 0;
 
-    // 4. Клиентский цикл: события окна + ввод + отрисовка свежего состояния.
+    // 5. Клиентский цикл: события окна + ввод + отрисовка свежего состояния.
     while (!window.ShouldClose)
     {
         Glfw.PollEvents();
@@ -194,10 +232,20 @@ try
         while (doorUpdates.TryDequeue(out DoorState? door))
             station.SetDoor(door.X, door.Y, door.Open);
 
-        TickState? state = latest.Get();
-        if (state is not null && state.Tick != lastRenderedTick)
+        if (zoomDelta != 0 && gpu is not null)
         {
-            renderer.Draw(state, station, ack.PlayerId);
+            gpu.TileSize += zoomDelta;
+            zoomDelta = 0;
+        }
+
+        // Vulkan рисует каждый кадр (камера плывёт плавно между тиками);
+        // консоль перерисовывается только на новом тике — иначе мерцает.
+        TickState? state = latest.Get();
+        if (gpu is not null)
+            gpu.Render(state, station);
+        else if (state is not null && state.Tick != lastRenderedTick)
+        {
+            consoleRenderer!.Draw(state, station, ack.PlayerId);
             lastRenderedTick = state.Tick;
         }
 
@@ -207,7 +255,8 @@ try
         bool Held(GlfwKey key) => window.GetKey(key) == GlfwKeyAction.Press;
     }
 
-    window.Dispose(); // окно уничтожается ДО Glfw.Terminate, как в сэмпле HelloGlfw
+    // Рендерер уничтожается ДО окна: Vulkan-поверхность не должна пережить GLFW-окно.
+    gpu?.Dispose();
 }
 finally
 {

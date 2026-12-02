@@ -1,16 +1,18 @@
 using System.Text;
+using HorizonForge.Client.Render;
 using HorizonForge.Shared.Net;
 using HorizonForge.Shared.World;
 
 namespace HorizonForge.Client;
 
 /// <summary>
-/// Временный «рендерер» фазы 0: рисует станцию в консоль.
-/// Три уровня видимости — сердце переносимых теней (HorizonShadows, PR #77):
+/// Консольный рендер — фолбэк на случай, если Vulkan недоступен, или режим --console.
+/// Рисует станцию в терминал с ANSI-цветами. Три уровня видимости — сердце
+/// переносимых теней (HorizonShadows, PR #77):
 ///   — видимый тайл: яркий цвет (сервер прислал его в FOV);
 ///   — виденный раньше: серый «сувенир» памяти — туман войны, как в SS13;
 ///   — никогда не виденный: пустота, тайл клиенту даже не присылали.
-/// Заменяется Vulkan-рендерером в фазе 1 (см. Render/VulkanRendererStub.cs).
+/// Память виденного хранит <see cref="FogOfWar"/> — общая с Vulkan-рендерером.
 /// </summary>
 public sealed class ConsoleMapRenderer
 {
@@ -26,18 +28,12 @@ public sealed class ConsoleMapRenderer
     private const string OtherColor = "\x1b[95m";  // маджента
 
     private readonly TileMap _map;
+    private readonly FogOfWar _fog;
 
-    /// <summary>Тайл когда-либо был в FOV — туман войны.</summary>
-    private readonly bool[] _seen;
-
-    /// <summary>Последняя увиденная раскладка тайлов (для «памяти»).</summary>
-    private readonly byte[] _lastSeen;
-
-    public ConsoleMapRenderer(TileMap map)
+    public ConsoleMapRenderer(TileMap map, FogOfWar fog)
     {
         _map = map;
-        _seen = new bool[map.Width * map.Height];
-        _lastSeen = new byte[map.Width * map.Height];
+        _fog = fog;
     }
 
     public void Draw(TickState state, Station station, int selfId)
@@ -48,11 +44,7 @@ public sealed class ConsoleMapRenderer
             othersByIndex[_map.Index(player.X, player.Y)] = player.Id;
 
         // Память: всё, что видно сейчас, запоминается «навсегда».
-        foreach (int idx in visible)
-        {
-            _seen[idx] = true;
-            _lastSeen[idx] = (byte)station.Map[idx % _map.Width, idx / _map.Width];
-        }
+        _fog.Observe(visible, station.Map);
 
         var sb = new StringBuilder((_map.Width + 32) * (_map.Height + 4));
         sb.Append("tick ").Append(state.Tick)
@@ -110,12 +102,12 @@ public sealed class ConsoleMapRenderer
                             break;
                     }
                 }
-                else if (_seen[idx])
+                else if (_fog.IsSeen(x, y))
                 {
                     // Тень памяти: тайл запомнился, но сейчас не виден.
                     // Состояние шлюза в памяти не хранится — рисуем закрытым.
                     SetColor(MemoryColor);
-                    sb.Append(Glyph((TileType)_lastSeen[idx]));
+                    sb.Append(Glyph(_fog.LastSeen(x, y)));
                 }
                 else
                 {

@@ -7,15 +7,26 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>HorizonForge.Client</RootNamespace>
+    <!-- Vulkan-рендерер пишет в маппнутую память через указатели (Span<TileVertex>). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- BRUTAL: базовые типы, математика и окно/ввод через GLFW.
          Версии зафиксированы вручную по состоянию на 2026-12 (фреймворк молодой,
-         пиннинг версий критичен; сверялось с сэмплами BRUTAL — HelloGlfw). -->
+         пиннинг версий критичен; сверялось с сэмплами BRUTAL — HelloGlfw, DemoVulkan). -->
     <PackageReference Include="Ahwoo.Brutal.Core" Version="2026.10.4" />
     <PackageReference Include="Ahwoo.Brutal.Numerics" Version="2026.10.2" />
     <PackageReference Include="Ahwoo.Brutal.Glfw" Version="2026.10.5" />
+    <!-- Vulkan-стек фазы 1: сырые биндинги, хелперы (инстанс/устройство/свопчейн/
+         dynamic rendering), аллокатор VMA для вершинного буфера, ShaderC —
+         компиляция GLSL в SPIR-V прямо при старте. Версии — как в DemoVulkan. -->
+    <PackageReference Include="Ahwoo.Brutal.Vulkan" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan.Abstractions" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan.Vma" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.ShaderC" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Memory" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.Brutal.Strings" Version="2026.10.2" />
   </ItemGroup>
 
   <ItemGroup>
