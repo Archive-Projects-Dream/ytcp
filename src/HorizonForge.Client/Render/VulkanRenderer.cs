@@ -368,7 +368,7 @@ public sealed unsafe class VulkanRenderer : IDisposable
             ImageLayout = VkImageLayout.ColorAttachmentOptimal,
             LoadOp = VkAttachmentLoadOp.Clear,
             StoreOp = VkAttachmentStoreOp.Store,
-            ClearValue = new VkClearColorValue { Float32 = new float4(0.02f, 0.02f, 0.03f, 1.0f) },
+            ClearValue = new VkClearColorValue { Float32 = new float4(0f, 0f, 0f, 1.0f) }, // фон вне света — чистый чёрный
         };
 
         _commandBuffer.BeginRendering(

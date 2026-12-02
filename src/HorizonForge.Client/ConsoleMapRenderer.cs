@@ -24,6 +24,7 @@ public sealed class ConsoleMapRenderer
     private const string SpaceColor = "\x1b[94m";   // синий
     private const string StreetColor = "\x1b[92m";  // зелёный — улица
     private const string StairsColor = "\x1b[97m";  // белый
+    private const string ScreenColor = "\x1b[92m";  // зелёный терминал
     private const string MemoryColor = "\x1b[90m";  // тёмно-серый
     private const string SelfColor = "\x1b[92m";    // зелёный
     private const string OtherColor = "\x1b[95m";   // маджента
@@ -131,6 +132,10 @@ public sealed class ConsoleMapRenderer
                             SetColor(StairsColor);
                             sb.Append('v');
                             break;
+                        case TileType.Screen:
+                            SetColor(ScreenColor);
+                            sb.Append('$');
+                            break;
                         case TileType.Floor:
                             SetColor(FloorColor);
                             sb.Append('.');
@@ -186,6 +191,7 @@ public sealed class ConsoleMapRenderer
             TileType.Outdoor => ',',
             TileType.StairsUp => '^',
             TileType.StairsDown => 'v',
+            TileType.Screen => '$',
             _ => '·',
         };
     }

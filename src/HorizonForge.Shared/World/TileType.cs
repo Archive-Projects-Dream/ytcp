@@ -19,6 +19,7 @@ public enum TileType : byte
     Outdoor = 5,
     StairsUp = 6,
     StairsDown = 7,
+    Screen = 8,
 }
 
 /// <summary>
@@ -34,9 +35,9 @@ public static class TileTypeExtensions
     /// </summary>
     public static bool BlocksSight(this TileType tile) => tile == TileType.Wall;
 
-    /// <summary>Непроходимые тайлы: стена, космос и окно. Закрытый шлюз — в Station.BlocksMovement.</summary>
+    /// <summary>Непроходимые тайлы: стена, космос, окно и терминал. Закрытый шлюз — в Station.BlocksMovement.</summary>
     public static bool BlocksMovement(this TileType tile) =>
-        tile == TileType.Wall || tile == TileType.Space || tile == TileType.Glass;
+        tile == TileType.Wall || tile == TileType.Space || tile == TileType.Glass || tile == TileType.Screen;
 
     /// <summary>Лестница (вверх или вниз): по ней ходят, и она меняет уровень.</summary>
     public static bool IsStairs(this TileType tile) =>

@@ -102,6 +102,11 @@ public static class WorldGen
             map[pillarX, pillarY] = TileType.Wall;
         }
 
+        // Терминалы с зелёными экранами — цветовые акценты, как в референсе.
+        foreach (var (screenX, screenY) in new[]
+                 { (10, 8), (10, 31), (50, 8), (50, 31), (24, 12), (36, 28) })
+            map[screenX, screenY] = TileType.Screen;
+
         // Лестницы на мост.
         foreach ((int x, int y) in GroundStairs)
             map[x, y] = TileType.StairsUp;
@@ -132,6 +137,7 @@ public static class WorldGen
 
         map[17, 19] = TileType.Wall;
         map[29, 22] = TileType.Wall;
+        map[15, 20] = TileType.Screen;
 
         foreach ((int x, int y) in GroundStairs)
             map[x, y] = TileType.StairsDown;
@@ -162,6 +168,7 @@ public static class WorldGen
         }
 
         map[18, 21] = TileType.Wall;
+        map[17, 20] = TileType.Screen;
         map[BridgeStairsUp.X, BridgeStairsUp.Y] = TileType.StairsDown;
 
         return map;
