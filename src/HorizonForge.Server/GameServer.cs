@@ -11,12 +11,16 @@ namespace HorizonForge.Server;
 /// <summary>
 /// Authoritative-сервер в духе SS13: один фиксированный игровой цикл (тики),
 /// клиенты только присылают намерения и рисуют то, что сервер счёл видимым.
+/// Станция многоуровневая: игрок ходит по своему уровню, лестницы переносят
+/// на уровень выше/ниже, FOV считается по уровню игрока. Летающая техника
+/// двигается по маршрутам на своём уровне и рассылается всем — она в небе.
 /// </summary>
 public sealed class GameServer
 {
     private readonly object _lock = new();
     private readonly List<Session> _sessions = [];
-    private readonly Station _station = new(WorldGen.GenerateStation());
+    private readonly Station _station = WorldGen.GenerateStation();
+    private readonly List<Vehicle> _vehicles = WorldGen.CreateVehicles();
     private int _nextPlayerId = 1;
 
     public async Task RunAsync(int port)
@@ -24,7 +28,8 @@ public sealed class GameServer
         var listener = new TcpListener(IPAddress.Any, port);
         listener.Start();
         Console.WriteLine(
-            $"[Server] станция {_station.Map.Width}x{_station.Map.Height}, порт {port}, тик {Consts.TickMs} мс");
+            $"[Server] станция {_station.Width}x{_station.Height}, уровней {_station.LevelCount}, " +
+            $"техники {_vehicles.Count}, порт {port}, тик {Consts.TickMs} мс");
 
         _ = Task.Run(TickLoopAsync);
 
@@ -58,22 +63,23 @@ public sealed class GameServer
                 ? $"player-{session.Entity.Id}"
                 : join.Name;
 
-            SpawnAtStationCenter(session.Entity);
+            SpawnAtStreet(session.Entity);
 
             await session.SendAsync(
                 MessageId.JoinAck, new JoinAck(session.Entity.Id, Consts.TickMs));
             await session.SendAsync(
                 MessageId.MapSnapshot,
                 new MapSnapshot(
-                    _station.Map.Width, _station.Map.Height,
-                    _station.Map.ToBytes(), _station.AllDoors()));
-            Console.WriteLine($"[Server] вошёл {session.Name} (id {session.Entity.Id})");
+                    _station.Width, _station.Height, _station.LevelCount,
+                    _station.AllLevelsToBytes(), _station.AllDoors()));
+            Console.WriteLine(
+                $"[Server] вошёл {session.Name} (id {session.Entity.Id}) на уровень {session.Entity.Z + 1}");
 
             // Клиент уже получил все шлюзы в MapSnapshot — отмечаем их
             // «известными», чтобы не слать дублирующую синхронизацию в первом тике.
-            foreach ((int doorX, int doorY) in _station.DoorTiles())
-                session.SentDoorStates[_station.Index(doorX, doorY)] =
-                    _station.IsDoorOpen(doorX, doorY);
+            foreach ((int doorZ, int doorX, int doorY) in _station.DoorTiles())
+                session.SentDoorStates[DoorKey(doorZ, doorX, doorY)] =
+                    _station.IsDoorOpen(doorZ, doorX, doorY);
 
             session.Joined = true; // теперь игрок получает тики
 
@@ -106,19 +112,27 @@ public sealed class GameServer
         }
     }
 
-    private void SpawnAtStationCenter(PlayerEntity entity)
+    /// <summary>Ключ шлюза для SentDoorStates: уровень + индекс тайла.</summary>
+    private int DoorKey(int z, int x, int y) => z * _station.Width * _station.Height + _station.Index(x, y);
+
+    /// <summary>Точка входа — ближайшая к центру улицы клетка под открытым небом (или пол).</summary>
+    private void SpawnAtStreet(PlayerEntity entity)
     {
-        int centerX = _station.Map.Width / 2;
-        int centerY = _station.Map.Height / 2;
-        int maxRadius = Math.Max(_station.Map.Width, _station.Map.Height);
+        entity.Z = 0;
+        TileMap map = _station.Map;
+        int maxRadius = Math.Max(map.Width, map.Height);
 
         for (int r = 0; r < maxRadius; r++)
         for (int dy = -r; dy <= r; dy++)
         for (int dx = -r; dx <= r; dx++)
         {
-            int x = centerX + dx;
-            int y = centerY + dy;
-            if (_station.InBounds(x, y) && _station.Map[x, y] == TileType.Floor)
+            int x = WorldGen.SpawnX + dx;
+            int y = WorldGen.SpawnY + dy;
+            if (!map.InBounds(x, y))
+                continue;
+
+            TileType tile = map[x, y];
+            if (tile == TileType.Outdoor || tile == TileType.Floor)
             {
                 entity.X = x;
                 entity.Y = y;
@@ -129,14 +143,15 @@ public sealed class GameServer
 
     /// <summary>
     /// Нажатие E: если игрок стоит в шлюзе — переключается этот шлюз;
-    /// иначе — шлюз в одном из четырёх соседних тайлов.
+    /// иначе — шлюз в одном из четырёх соседних тайлов того же уровня.
     /// Шлюз не закрывается, пока кто-то стоит в проёме (как в SS13).
     /// </summary>
     private void ToggleDoorNear(Session actor, Session[] alive)
     {
-        if (_station.IsDoor(actor.Entity.X, actor.Entity.Y))
+        int z = actor.Entity.Z;
+        if (_station.IsDoor(z, actor.Entity.X, actor.Entity.Y))
         {
-            TryToggle(actor.Entity.X, actor.Entity.Y, alive);
+            TryToggle(z, actor.Entity.X, actor.Entity.Y, alive);
             return;
         }
 
@@ -145,19 +160,19 @@ public sealed class GameServer
         {
             int x = actor.Entity.X + dx;
             int y = actor.Entity.Y + dy;
-            if (_station.IsDoor(x, y) && TryToggle(x, y, alive))
+            if (_station.IsDoor(z, x, y) && TryToggle(z, x, y, alive))
                 return; // одно нажатие E — один шлюз
         }
     }
 
     /// <summary>Переключить шлюз; false, если закрываемый шлюз занят игроком.</summary>
-    private bool TryToggle(int x, int y, Session[] alive)
+    private bool TryToggle(int z, int x, int y, Session[] alive)
     {
-        bool closing = _station.IsDoorOpen(x, y);
-        if (closing && alive.Any(p => p.Entity.X == x && p.Entity.Y == y))
+        bool closing = _station.IsDoorOpen(z, x, y);
+        if (closing && alive.Any(p => p.Entity.Z == z && p.Entity.X == x && p.Entity.Y == y))
             return false; // в проёме стоит игрок — не закрываем
 
-        return _station.ToggleDoor(x, y);
+        return _station.ToggleDoor(z, x, y);
     }
 
     private async Task TickLoopAsync()
@@ -169,13 +184,19 @@ public sealed class GameServer
         {
             tick++;
 
+            // 0. Летающая техника идёт по маршрутам независимо от наличия игроков.
+            float dt = Consts.TickMs / 1000f;
+            foreach (Vehicle vehicle in _vehicles)
+                vehicle.Advance(dt);
+            VehicleState[] vehicleStates = [.. _vehicles.Select(v => v.ToState())];
+
             Session[] alive;
             lock (_lock)
                 alive = [.. _sessions.Where(s => s.Joined)];
             if (alive.Length == 0)
                 continue;
 
-            // 1. Исполняем накопленные намерения: шаги и взаимодействие (E).
+            // 1. Исполняем накопленные намерения: шаги (с лестницами) и взаимодействие (E).
             foreach (Session s in alive)
             {
                 while (s.Commands.TryDequeue(out var intent))
@@ -186,30 +207,40 @@ public sealed class GameServer
                         continue;
                     }
 
-                    int nx = s.Entity.X + intent.Dx;
-                    int ny = s.Entity.Y + intent.Dy;
-                    if (_station.InBounds(nx, ny) && !_station.BlocksMovement(nx, ny))
-                    {
-                        s.Entity.X = nx;
-                        s.Entity.Y = ny;
-                    }
+                    PlayerEntity e = s.Entity;
+                    int nx = e.X + intent.Dx;
+                    int ny = e.Y + intent.Dy;
+                    int z = e.Z;
+                    if (!_station.InBounds(nx, ny) || _station.BlocksMovement(z, nx, ny))
+                        continue;
+
+                    e.X = nx;
+                    e.Y = ny;
+
+                    // Шаг на лестницу: тот же (x, y) уровнем выше/ниже, если там можно стоять.
+                    TileType tile = _station.Level(z)[nx, ny];
+                    if (tile == TileType.StairsUp)
+                        TryChangeLevel(e, z + 1);
+                    else if (tile == TileType.StairsDown)
+                        TryChangeLevel(e, z - 1);
                 }
             }
 
-            // 2. FOV каждого игрока; каждому отправляем ТОЛЬКО видимое состояние.
+            // 2. FOV каждого игрока по его уровню; каждому отправляем ТОЛЬКО видимое.
             foreach (Session s in alive)
             {
+                PlayerEntity e = s.Entity;
+                int z = e.Z;
                 var visible = new HashSet<int>();
-                FieldOfView.ComputeVisible(
-                    _station, s.Entity.X, s.Entity.Y, Consts.ViewRadius, visible);
+                FieldOfView.ComputeVisible(_station, e.X, e.Y, z, Consts.ViewRadius, visible);
 
                 PlayerState[] others = alive
-                    .Where(o => o != s && visible.Contains(_station.Index(o.Entity.X, o.Entity.Y)))
-                    .Select(o => new PlayerState(o.Entity.Id, o.Entity.X, o.Entity.Y))
+                    .Where(o => o != s && o.Entity.Z == z && visible.Contains(_station.Index(o.Entity.X, o.Entity.Y)))
+                    .Select(o => new PlayerState(o.Entity.Id, o.Entity.X, o.Entity.Y, o.Entity.Z))
                     .ToArray();
 
                 var state = new TickState(
-                    tick, s.Entity.X, s.Entity.Y, [.. visible], others);
+                    tick, e.X, e.Y, z, [.. visible], others, vehicleStates);
 
                 try
                 {
@@ -221,23 +252,23 @@ public sealed class GameServer
                     continue;
                 }
 
-                // 3. Шлюзы в поле зрения: слит состояние, только если оно устарело
+                // 3. Шлюзы в поле зрения: шлём состояние, только если оно устарело
                 //    для этого игрока (впервые увидел или кто-то переключил).
-                foreach ((int doorX, int doorY) in _station.DoorTiles())
+                foreach ((int doorZ, int doorX, int doorY) in _station.DoorTiles())
                 {
-                    int doorIdx = _station.Index(doorX, doorY);
-                    if (!visible.Contains(doorIdx))
+                    if (doorZ != z || !visible.Contains(_station.Index(doorX, doorY)))
                         continue;
 
-                    bool open = _station.IsDoorOpen(doorX, doorY);
-                    if (s.SentDoorStates.TryGetValue(doorIdx, out bool sent) && sent == open)
+                    int key = DoorKey(doorZ, doorX, doorY);
+                    bool open = _station.IsDoorOpen(doorZ, doorX, doorY);
+                    if (s.SentDoorStates.TryGetValue(key, out bool sent) && sent == open)
                         continue;
 
-                    s.SentDoorStates[doorIdx] = open;
+                    s.SentDoorStates[key] = open;
                     try
                     {
                         await s.SendAsync(
-                            MessageId.DoorUpdate, new DoorState(doorX, doorY, open));
+                            MessageId.DoorUpdate, new DoorState(doorZ, doorX, doorY, open));
                     }
                     catch
                     {
@@ -249,5 +280,14 @@ public sealed class GameServer
             if (tick % 600 == 0) // раз в минуту — сводка
                 Console.WriteLine($"[Server] tick {tick}, игроков: {alive.Length}");
         }
+    }
+
+    private bool TryChangeLevel(PlayerEntity e, int targetZ)
+    {
+        if (!_station.HasLevel(targetZ) || _station.BlocksMovement(targetZ, e.X, e.Y))
+            return false;
+
+        e.Z = targetZ;
+        return true;
     }
 }

@@ -5,51 +5,43 @@ namespace HorizonForge.Shared.Vision;
 
 /// <summary>
 /// Серверный raycast-FOV — прямой потомок HorizonShadows из PR #77:
-/// из позиции игрока выпускается пучок лучей, каждый луч гаснет на первом
-/// тайле, закрывающем обзор (стена или закрытый шлюз), а все пройденные тайлы
-/// считаются видимыми. Окно прозрачно — сквозь него свет проходит.
+/// из центра игрока выпускается пучок лучей (DDA по сетке), каждый луч гаснет
+/// на первом тайле, закрывающем обзор (стена или закрытый шлюз), а все клетки,
+/// через которые он прошёл, считаются видимыми. Окно прозрачно — свет проходит.
 /// Скрытые тайлы клиенту просто не отправляются — это и есть «тень».
 ///
-/// TODO (фаза 3 плана): заменить пошаговый луч на DDA/Bresenham (устраняет
-/// пропуски на диагональных щелях) и распараллелить расчёт через job system
-/// пакета Ahwoo.Brutal.Concurrency.
+/// Тот же <see cref="Raycast.Walk"/> использует клиент для точного полигона тени
+/// (<see cref="ShadowPolygon"/>), поэтому картинка и данные не расходятся.
 /// </summary>
 public static class FieldOfView
 {
+    /// <summary>Лучей на игрока за тик: один луч на полградуса.</summary>
+    public const int Rays = 720;
+
     public static void ComputeVisible(
-        Station station, int originX, int originY, int radius, HashSet<int> visible)
+        Station station, int originX, int originY, int originZ, int radius, HashSet<int> visible)
     {
         visible.Clear();
-        if (!station.InBounds(originX, originY))
+        TileMap map = station.Level(originZ);
+        if (!map.InBounds(originX, originY))
             return;
 
-        TileMap map = station.Map;
-        visible.Add(map.Index(originX, originY));
+        float px = originX + 0.5f;
+        float py = originY + 0.5f;
 
-        int rays = Consts.RayCount;
-        for (int i = 0; i < rays; i++)
+        bool Blocks(int cx, int cy) =>
+            !map.InBounds(cx, cy) || station.BlocksSight(originZ, cx, cy);
+
+        void Visit(int cx, int cy, float _)
         {
-            double angle = 2.0 * Math.PI * i / rays;
-            double dx = Math.Cos(angle);
-            double dy = Math.Sin(angle);
-            double x = originX + 0.5;
-            double y = originY + 0.5;
+            if (map.InBounds(cx, cy))
+                visible.Add(map.Index(cx, cy));
+        }
 
-            for (int step = 0; step < radius; step++)
-            {
-                int tx = (int)x;
-                int ty = (int)y;
-                if (!station.InBounds(tx, ty))
-                    break;
-
-                visible.Add(map.Index(tx, ty));
-
-                if (station.BlocksSight(tx, ty))
-                    break; // стена или закрытый шлюз отбросили тень — луч погас
-
-                x += dx;
-                y += dy;
-            }
+        for (int i = 0; i < Rays; i++)
+        {
+            double angle = 2.0 * Math.PI * i / Rays;
+            Raycast.Walk(px, py, (float)Math.Cos(angle), (float)Math.Sin(angle), radius, Blocks, Visit);
         }
     }
 }

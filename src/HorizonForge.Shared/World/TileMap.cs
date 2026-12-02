@@ -1,8 +1,10 @@
 namespace HorizonForge.Shared.World;
 
 /// <summary>
-/// Плотная сетка тайлов — аналог z-level из BYOND (без многоэтажности: multi-Z — фаза 5).
-/// Один байт на тайл: карта 64x40 занимает 2,5 КБ, поэтому её дёшево отправить целиком при входе.
+/// Плотная сетка тайлов одного уровня — аналог одного z-level из BYOND.
+/// Несколько уровней (улица, мосты, палубы) живут в <see cref="Station"/>.
+/// Один байт на тайл: карта 64x40 занимает 2,5 КБ, поэтому даже три уровня
+/// дёшево отправить целиком при входе.
 /// </summary>
 public sealed class TileMap
 {
@@ -40,11 +42,16 @@ public sealed class TileMap
         return result;
     }
 
-    public static TileMap FromBytes(int width, int height, byte[] data)
+    public static TileMap FromBytes(int width, int height, byte[] data, int offset = 0)
     {
         var map = new TileMap(width, height);
-        for (int i = 0; i < data.Length && i < map._tiles.Length; i++)
-            map._tiles[i] = (TileType)data[i];
+        for (int i = 0; i < map._tiles.Length; i++)
+        {
+            int source = offset + i;
+            if ((uint)source >= (uint)data.Length)
+                break;
+            map._tiles[i] = (TileType)data[source];
+        }
         return map;
     }
 }

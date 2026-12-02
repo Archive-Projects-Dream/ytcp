@@ -59,7 +59,7 @@ public sealed class Session : IDisposable
 }
 
 /// <summary>
-/// Сущность игрока в мире — аналог /mob из DM, пока только координаты.
+/// Сущность игрока в мире — аналог /mob из DM: тайл и уровень (этаж).
 /// </summary>
 public sealed class PlayerEntity
 {
@@ -68,4 +68,5 @@ public sealed class PlayerEntity
     public int Id { get; }
     public int X { get; set; }
     public int Y { get; set; }
+    public int Z { get; set; }
 }

@@ -24,9 +24,10 @@ public sealed record JoinRequest(string Name);
 public sealed record JoinAck(int PlayerId, int TickMs);
 
 /// <summary>
-/// Снимок карты целиком — один раз при входе: сетка тайлов и состояние всех шлюзов.
+/// Снимок мира целиком — один раз при входе: все уровни станции (Tiles — Levels слоёв
+/// Width×Height подряд) и состояние всех шлюзов.
 /// </summary>
-public sealed record MapSnapshot(int Width, int Height, byte[] Tiles, DoorState[] Doors);
+public sealed record MapSnapshot(int Width, int Height, int Levels, byte[] Tiles, DoorState[] Doors);
 
 /// <summary>Пошаговое намерение движения на 1 тайл: Dx/Dy в диапазоне -1..1.</summary>
 public sealed record InputCommand(int Dx, int Dy);
@@ -34,16 +35,25 @@ public sealed record InputCommand(int Dx, int Dy);
 /// <summary>Нажатие E: взаимодействие с шлюзом под игроком или рядом с ним.</summary>
 public sealed record InteractCommand;
 
-/// <summary>Состояние шлюза: координаты тайла и «открыт?».</summary>
-public sealed record DoorState(int X, int Y, bool Open);
+/// <summary>Состояние шлюза: уровень, координаты тайла и «открыт?».</summary>
+public sealed record DoorState(int Z, int X, int Y, bool Open);
 
-/// <summary>Игрок, видимый в чьём-то FOV.</summary>
-public sealed record PlayerState(int Id, int X, int Y);
+/// <summary>Игрок, видимый в чьём-то FOV (тот же уровень).</summary>
+public sealed record PlayerState(int Id, int X, int Y, int Z);
 
 /// <summary>
-/// Состояние мира, видимое ОДНОМУ игроку: свои координаты, индексы видимых
-/// тайлов (тени от стен уже вырезаны на сервере) и другие игроки в поле зрения.
+/// Летающая техника: непрерывные координаты в тайлах (центр тайла x — x + 0.5),
+/// уровень, вид (0 — «автобус», 1 — дрон). Клиент интерполирует между тиками.
+/// </summary>
+public sealed record VehicleState(int Id, int Kind, float X, float Y, int Z);
+
+/// <summary>
+/// Состояние мира, видимое ОДНОМУ игроку: своё положение (включая уровень),
+/// индексы видимых тайлов СВОЕГО уровня (тени от стен уже вырезаны на сервере),
+/// другие игроки в поле зрения и вся летающая техника (она в небе — видна всем,
+/// кто стоит под открытым небом).
 /// Аналог BYOND-механики, где клиенту автоматически приходят только видимые атомы.
 /// </summary>
 public sealed record TickState(
-    long Tick, int SelfX, int SelfY, int[] VisibleTiles, PlayerState[] Players);
+    long Tick, int SelfX, int SelfY, int SelfZ,
+    int[] VisibleTiles, PlayerState[] Players, VehicleState[] Vehicles);

@@ -83,13 +83,11 @@ await MessageFraming.SendAsync(stream, MessageId.JoinRequest, new JoinRequest(na
 JoinAck ack = await MessageFraming.ReceiveAsync<JoinAck>(stream, MessageId.JoinAck);
 MapSnapshot snapshot = await MessageFraming.ReceiveAsync<MapSnapshot>(stream, MessageId.MapSnapshot);
 
-// Локальная копия станции: карта + состояние всех шлюзов из снимка.
-var station = new Station(TileMap.FromBytes(snapshot.Width, snapshot.Height, snapshot.Tiles));
-foreach (DoorState door in snapshot.Doors)
-    station.SetDoor(door.X, door.Y, door.Open);
+// Локальная копия станции: все уровни + состояние всех шлюзов из снимка.
+var station = Station.FromSnapshot(snapshot);
 Console.WriteLine(
-    $"Подключено: id {ack.PlayerId}, карта {station.Map.Width}x{station.Map.Height}, " +
-    $"шлюзов: {snapshot.Doors.Length}, тик {ack.TickMs} мс");
+    $"Подключено: id {ack.PlayerId}, карта {station.Width}x{station.Height}, " +
+    $"уровней {station.LevelCount}, шлюзов: {snapshot.Doors.Length}, тик {ack.TickMs} мс");
 
 // 2. Фоновый приём: свежий TickState + события шлюзов складываются в очереди.
 var latest = new StateHolder();
@@ -159,29 +157,30 @@ try
     };
 
     Console.WriteLine("Управление: WASD/стрелки — шаг (окно должно быть в фокусе), E — шлюз, -/= — масштаб, Esc — выход.");
-    Console.WriteLine("Яркие тайлы — в поле зрения (свет тускнеет к краю), серые — память (туман войны), чёрное — тень.");
+    Console.WriteLine("Яркие тайлы — в поле зрения, свет гаснет к краю; тускло-серые — память; чёрное — тень за стенами.");
+    Console.WriteLine("Лестницы: светлый тайл с белой рамкой — наверх, с тёмной — вниз. На улице видно технику этажом выше.");
 
     // 4. Рендерер: Vulkan; если недоступен — честно говорим и рисуем в консоль.
-    var fog = new FogOfWar(station.Map);
+    var fog = new FogOfWar(station);
     VulkanRenderer? gpu = null;
     ConsoleMapRenderer? consoleRenderer = null;
     if (consoleMode)
     {
-        consoleRenderer = new ConsoleMapRenderer(station.Map, fog);
+        consoleRenderer = new ConsoleMapRenderer(station, fog);
         Console.WriteLine("Рендер: консоль (--console).");
     }
     else
     {
         try
         {
-            gpu = new VulkanRenderer(window, station.Map, fog);
+            gpu = new VulkanRenderer(window, station, fog);
             Console.WriteLine($"Рендер: Vulkan, свопчейн {gpu.Width}x{gpu.Height}, тайл {gpu.TileSize:F0} px.");
         }
         catch (Exception ex)
         {
             Console.WriteLine("Vulkan недоступен — переключаюсь на консольный рендер.");
             Console.WriteLine($"  Причина: {ex.Message}");
-            consoleRenderer = new ConsoleMapRenderer(station.Map, fog);
+            consoleRenderer = new ConsoleMapRenderer(station, fog);
         }
     }
 
@@ -230,7 +229,7 @@ try
 
         // Применяем шлюзы, изменённые в поле зрения (сервер их прислал).
         while (doorUpdates.TryDequeue(out DoorState? door))
-            station.SetDoor(door.X, door.Y, door.Open);
+            station.SetDoor(door.Z, door.X, door.Y, door.Open);
 
         if (zoomDelta != 0 && gpu is not null)
         {

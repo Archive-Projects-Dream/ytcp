@@ -19,16 +19,15 @@ namespace HorizonForge.Client.Render;
 /// показ, вершинный буфер в VMA (host-visible, постоянно маппнутый), шейдеры
 /// компилируются из GLSL в SPIR-V при старте через ShaderC.
 ///
-/// Кадр: сцена (<see cref="TileScene"/>) собирает цветные квадраты прямо в
-/// маппнутый буфер, один draw call, свопчейн в FIFO (vsync). При изменении
-/// размера окна свопчейн и пайплайн пересоздаются; свёрнутое окно пропускается.
+/// Кадр: сцена (<see cref="TileScene"/>) собирает цветные квадраты (тайлы, лучевые
+/// тени, силуэты верхнего уровня, технику) в один буфер, один draw call с альфа-смешиванием,
+/// свопчейн в FIFO (vsync). При изменении размера окна свопчейн и пайплайн пересоздаются;
+/// свёрнутое окно пропускается.
 /// </summary>
 public sealed unsafe class VulkanRenderer : IDisposable
 {
-    // Запас: 2 квада на тайл × 64×40 тайлов + персонажи — с многократным запасом.
-    private const int MaxQuads = 16384;
-    private const int VerticesPerQuad = 6;
-    private const int MaxVertices = MaxQuads * VerticesPerQuad;
+    // Ёмкость буфера кадра задаёт сцена (TileScene.MaxVertices): тайлы, тени, техника.
+    private const int MaxVertices = TileScene.MaxVertices;
 
     private static readonly byte[] VertexGlsl = """
         #version 450
@@ -98,10 +97,10 @@ public sealed unsafe class VulkanRenderer : IDisposable
     private int _framesSinceTitle;
     private double _lastTitleSeconds;
 
-    public VulkanRenderer(GlfwWindow window, TileMap map, FogOfWar fog)
+    public VulkanRenderer(GlfwWindow window, Station station, FogOfWar fog)
     {
         _window = window;
-        _scene = new TileScene(map, fog);
+        _scene = new TileScene(station, fog);
 
         // GLFW не находит Brutal-лоадер Vulkan (libVulkanEx, а не libvulkan) сам,
         // поэтому обращение к биндингам сначала подгружает его (паттерн DemoVulkan).
@@ -290,7 +289,7 @@ public sealed unsafe class VulkanRenderer : IDisposable
 
         if (state is not null && state.Tick != _lastSceneTick)
         {
-            _scene.Update(state, station);
+            _scene.Update(state);
             _lastSceneTick = state.Tick;
         }
 
@@ -340,13 +339,13 @@ public sealed unsafe class VulkanRenderer : IDisposable
             return;
         }
 
-        // Вершины кадра — прямо в маппнутый буфер.
-        var vertices = new Span<TileVertex>((void*)_vertexAllocationInfo.PMappedData, MaxVertices);
-        int count = _scene.Build(vertices, _extent.Width, _extent.Height, dt);
+        // Сцена собирает кадр в свой буфер; копируем его в маппнутую память GPU.
+        int count = _scene.Build(_extent.Width, _extent.Height, dt);
         if (count > 0)
         {
-            var usedBytes = ByteSize.Of(vertices[..count]);
-            _allocator.FlushAllocation(_vertexAllocation, ByteSize.Zero, usedBytes);
+            var target = new Span<TileVertex>((void*)_vertexAllocationInfo.PMappedData, count);
+            _scene.Vertices(count).CopyTo(target);
+            _allocator.FlushAllocation(_vertexAllocation, ByteSize.Zero, ByteSize.Of(target));
         }
 
         var image = _images[imageIndex];
@@ -439,7 +438,7 @@ public sealed unsafe class VulkanRenderer : IDisposable
         {
             _window.Title =
                 $"HorizonForge — Vulkan {_extent.Width}x{_extent.Height} | {_framesSinceTitle} FPS | " +
-                $"тик {_scene.CurrentTick} | видно тайлов: {_scene.VisibleCount}";
+                $"этаж {_scene.Floor} | тик {_scene.CurrentTick} | видно тайлов: {_scene.VisibleCount}";
             _framesSinceTitle = 0;
             _lastTitleSeconds = now;
         }
@@ -591,7 +590,9 @@ public sealed unsafe class VulkanRenderer : IDisposable
                 ViewportState = &viewportState,
                 RasterizationState = Presets.Rasterization.Fill.CullNone,
                 MultisampleState = Presets.Multisample.None,
-                ColorBlendState = Presets.BlendState.BlendNone,
+                // Альфа-смешивание: тайлы рисуются с альфой 1 (непрозрачно), а тени, затухание
+                // света и силуэты верхнего уровня — полупрозрачными квадами поверх.
+                ColorBlendState = Presets.BlendState.BlendColorAlpha,
                 Layout = _pipelineLayout,
             },
             null
