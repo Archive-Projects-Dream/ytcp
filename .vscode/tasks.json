@@ -49,6 +49,15 @@
             "args": [ "watch", "run", "--project", "${workspaceFolder}/src/HorizonForge.Client" ],
             "isBackground": true,
             "problemMatcher": []
+        },
+        {
+            // dotnet watch: Spatial Proof перезапускается сам при каждой правке .cs.
+            "label": "watch: proof",
+            "command": "dotnet",
+            "type": "process",
+            "args": [ "watch", "run", "--project", "${workspaceFolder}/src/HorizonForge.Proof" ],
+            "isBackground": true,
+            "problemMatcher": []
         }
     ]
 }

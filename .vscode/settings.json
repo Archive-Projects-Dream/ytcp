@@ -1,5 +1,6 @@
 {
-    // Решение по умолчанию, чтобы C# Dev Kit сразу подхватил все три проекта.
+    // Решение по умолчанию, чтобы C# Dev Kit сразу подхватил все пять проектов
+    // решения (Shared, Server, Client, Proof, Tests).
     "dotnet.defaultSolution": "HorizonForge.sln",
     // Прятать артефакты сборки из проводника и поиска.
     "files.exclude": { "**/bin": true, "**/obj": true },

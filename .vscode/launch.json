@@ -43,6 +43,36 @@
             "cwd": "${workspaceFolder}/src/HorizonForge.Client",
             "console": "integratedTerminal",
             "stopAtEntry": false
+        },
+        {
+            // Spatial Proof (этап 1 ROADMAP): одиночный greybox-прототип
+            // магнитного перемещения пол→стена→потолок. Окно 1280×800.
+            // Управление: WASD, Space — прыжок, M — ботинки, G — гравитация,
+            // H — режим потолка, Q/E — поворот камеры, колесо — зум, R — рестарт.
+            "name": "Spatial Proof",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/src/HorizonForge.Proof/bin/Debug/net10.0/HorizonForge.Proof.dll",
+            "args": [],
+            "cwd": "${workspaceFolder}/src/HorizonForge.Proof",
+            "console": "integratedTerminal",
+            "stopAtEntry": false
+        },
+        {
+            // Тот же Spatial Proof, но с --autopilot: воспроизводимый
+            // сценарий с 13 контрольными проверками — PASS/FAIL печатается
+            // в терминал VS Code, код выхода 0/1. Удобно гонять как
+            // приёмочный тест перед коммитом.
+            "name": "Spatial Proof — автопилот",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/src/HorizonForge.Proof/bin/Debug/net10.0/HorizonForge.Proof.dll",
+            "args": [ "--autopilot" ],
+            "cwd": "${workspaceFolder}/src/HorizonForge.Proof",
+            "console": "integratedTerminal",
+            "stopAtEntry": false
         }
     ],
     "compounds": [
