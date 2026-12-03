@@ -18,6 +18,14 @@
             "problemMatcher": "$msCompile"
         },
         {
+            // Юнит-боты Spatial Proof: головлес-проверки прототипа (14 тестов).
+            "label": "test",
+            "command": "dotnet",
+            "type": "process",
+            "args": [ "test", "${workspaceFolder}/src/HorizonForge.Tests" ],
+            "problemMatcher": []
+        },
+        {
             "label": "clean",
             "command": "dotnet",
             "type": "process",

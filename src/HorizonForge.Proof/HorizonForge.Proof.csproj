@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Spatial Proof (Этап 1 ROADMAP): одиночный greybox-прототип магнитного
+       перемещения пол→стена→потолок. Без сети, атмос, электрики и финального арта. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.Brutal.Core" Version="2026.10.4" />
+    <PackageReference Include="Ahwoo.Brutal.Numerics" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.Brutal.Glfw" Version="2026.10.5" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan.Abstractions" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan.Vma" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.ShaderC" Version="2026.10.3" />
+    <!-- Физика: CharacterVirtual — капсула персонажа с управляемым вектором
+         гравитации (ядро магнитных ботинок), динамические предметы — Jolt. -->
+    <PackageReference Include="Ahwoo.Brutal.Jolt" Version="2026.10.4" />
+  </ItemGroup>
+
+</Project>
