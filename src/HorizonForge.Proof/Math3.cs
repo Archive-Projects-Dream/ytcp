@@ -193,4 +193,39 @@ public static class Math3
     /// <summary>Точка треугольной грани в мировые координаты уже не переводится: геометрия кадра собирается в мировых координатах.</summary>
     public static bool NearlyParallel(float3 a, float3 b, float threshold = 0.001f) =>
         MathF.Abs(Dot(Norm(a), Norm(b))) > 1f - threshold;
+
+    /// <summary>
+    /// Расстояние до пересечения луча с осевым боксом (AABB), метод слэбов.
+    /// direction должен быть нормализован; возвращает false, если луч мимо бокса.
+    /// Если начало внутри бокса, distance = 0 (считаем immediate попаданием —
+    /// для коллизии камеры это и нужно: не выпускать глаз внутрь плиты).
+    /// </summary>
+    public static bool RayBoxDistance(float3 origin, float3 direction, float3 center, float3 half, out float distance)
+    {
+        var tMin = 0f;
+        var tMax = float.MaxValue;
+        if (!Slab(origin.X, direction.X, center.X - half.X, center.X + half.X, ref tMin, ref tMax)
+            || !Slab(origin.Y, direction.Y, center.Y - half.Y, center.Y + half.Y, ref tMin, ref tMax)
+            || !Slab(origin.Z, direction.Z, center.Z - half.Z, center.Z + half.Z, ref tMin, ref tMax))
+        {
+            distance = 0f;
+            return false;
+        }
+        distance = MathF.Max(tMin, 0f);
+        return tMax >= distance;
+
+        // Одна ось метода слэбов: пересечение отрезков [t1, t2] по всем осям.
+        static bool Slab(float o, float d, float low, float high, ref float tMin, ref float tMax)
+        {
+            if (MathF.Abs(d) < 1e-9f)
+                return o >= low && o <= high; // луч параллелен оси: начало должно быть внутри слоя
+            var t1 = (low - o) / d;
+            var t2 = (high - o) / d;
+            if (t1 > t2)
+                (t1, t2) = (t2, t1);
+            tMin = MathF.Max(tMin, t1);
+            tMax = MathF.Min(tMax, t2);
+            return tMin <= tMax;
+        }
+    }
 }
